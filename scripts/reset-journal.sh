@@ -62,7 +62,9 @@ OEM=$(dd if="/dev/r$DEV" bs=4096 count=1 2>/dev/null | dd bs=1 skip=3 count=8 2>
 [[ $OEM == "NTFS    " ]] || die "/dev/$DEV is not an NTFS partition"
 
 VOLNAME=$(key VolumeName)
-SIZE=$(key TotalSize)
+# IOKitSize is the size of the partition itself. TotalSize is not usable:
+# it reports the (smaller) file system size while the volume is mounted.
+SIZE=$(key IOKitSize)
 [[ $SIZE =~ ^[0-9]+$ ]] || die "cannot determine partition size"
 
 pgrep -f "ntfs-3g /dev/$DEV( |$)" >/dev/null && die "the volume is mounted read-write by ntfs-3g — eject it in NTFS Driver first"
@@ -175,7 +177,7 @@ DEV=${1:?usage: sudo ./restore.sh diskNsM}
 [[ $DEV =~ ^disk[0-9]+s[0-9]+$ ]] || { echo "invalid device"; exit 1; }
 get() { sed -n "s/^$1=//p" manifest.txt; }
 SIZE=$(get size); SERIAL=$(get serial); BLK=$(get block)
-now_size=$(diskutil info -plist "/dev/$DEV" | plutil -extract TotalSize raw -o - -) || { echo "cannot read /dev/$DEV"; exit 1; }
+now_size=$(diskutil info -plist "/dev/$DEV" | plutil -extract IOKitSize raw -o - -) || { echo "cannot read /dev/$DEV"; exit 1; }
 now_serial=$(dd if="/dev/r$DEV" bs=4096 count=1 2>/dev/null | dd bs=1 skip=72 count=8 2>/dev/null | xxd -p) || { echo "cannot read /dev/$DEV — run with sudo"; exit 1; }
 [[ $now_size == "$SIZE" && $now_serial == "$SERIAL" ]] || { echo "this is not the same volume — refusing"; exit 1; }
 grep "^piece " manifest.txt | while read -r _ name off len sum; do
