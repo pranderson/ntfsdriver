@@ -39,6 +39,7 @@ O **NTFS Driver** oferece a mesma experiência do dia a dia, de graça:
 - ⏏️ **Ejeção segura** — espera todos os dados pendentes chegarem ao disco antes de liberar a remoção.
 - 🔒 **Somente leitura por disco** — marque os discos que você nunca quer modificar.
 - 🩺 **Verificação** — checagem de consistência NTFS somente leitura (`ntfsfix --no-action`).
+- 🏷️ **Amigo do Finder** — atributos estendidos, etiquetas e resource forks funcionam (`user_xattr`); nomes que o Windows não aceita são bloqueados.
 - 🛡️ **Protege seus dados** — recusa gravar em discos que o Windows deixou hibernados (Inicialização Rápida), a principal causa de corrupção em NTFS.
 - 🚫 **Sem extensão de kernel** — usa o backend FSKit do macFUSE no macOS 26+, sem reduzir a segurança do Mac.
 - 🌍 **Português (Brasil) e inglês**, modo claro e escuro.
@@ -96,7 +97,7 @@ flowchart LR
 
 - O **app** nunca roda como root. Ele monitora os discos com o Disk Arbitration e chama o assistente via `sudo -n`.
 - O **assistente** só aceita `mount | unmount | verify <diskNsM>`, recusa discos internos, discos inteiros e qualquer coisa que não seja NTFS, e é autorizado por uma única regra validada pelo `visudo` em `/etc/sudoers.d/ntfsdriver`.
-- O **ntfs-3g** é linkado estaticamente e carrega a `libfuse` de uma cópia do root, então nada do que ele executa como root pode ser trocado por um processo comum.
+- O **ntfs-3g roda como você**, nunca como root (exigência do FSKit, e mais seguro): o assistente só libera ao seu usuário a partição externa validada, enquanto ela estiver montada.
 
 Detalhes e o modelo de segurança completo: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 

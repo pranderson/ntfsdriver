@@ -39,6 +39,7 @@ macOS can only **read** NTFS drives. Commercial drivers fix that, but cost money
 - ⏏️ **Safe eject** — waits until every pending write reaches the disk before letting you unplug.
 - 🔒 **Per-drive read-only** — mark drives you never want to modify.
 - 🩺 **Verify** — read-only NTFS consistency check (`ntfsfix --no-action`).
+- 🏷️ **Finder-friendly** — extended attributes, tags and resource forks work (`user_xattr`); names Windows can't handle are blocked.
 - 🛡️ **Protects your data** — refuses to write to disks Windows left hibernated (Fast Startup), which is the #1 cause of NTFS corruption.
 - 🚫 **No kernel extension** — uses macFUSE's FSKit backend on macOS 26+, no need to lower your Mac's security.
 - 🌍 **English and Português (Brasil)**, light and dark mode.
@@ -96,7 +97,7 @@ flowchart LR
 
 - The **app** never runs as root. It watches disks with Disk Arbitration and calls the helper through `sudo -n`.
 - The **helper** accepts only `mount | unmount | verify <diskNsM>`, refuses internal disks, whole disks and anything that is not NTFS, and is authorized by a single, `visudo`-validated rule in `/etc/sudoers.d/ntfsdriver`.
-- **ntfs-3g** is statically linked and loads `libfuse` from a root-owned copy, so nothing it runs as root can be swapped by a regular process.
+- **ntfs-3g runs as you**, never as root (required by FSKit, and safer): the helper only grants your user access to the one validated external partition while it is mounted.
 
 Details and the full security model: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 
