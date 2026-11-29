@@ -163,5 +163,5 @@ Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Security i
 
 [MIT](LICENSE) © 2026 pranderson — provided **as is, without warranty**.
 
-ntfs-3g (GPL) and macFUSE (own license) are third-party projects, installed separately and not distributed here.
+ntfs-3g (GPL) and macFUSE (own license) are third-party projects, installed separately and not distributed here — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 This project is not affiliated with Microsoft, Paragon Software, Tuxera or macFUSE.

@@ -146,5 +146,5 @@ Sim, macOS 14 Sonoma ou posterior, em Apple Silicon ou Intel. Antes do macOS 26,
 
 [MIT](LICENSE) © 2026 pranderson — fornecido **como está, sem garantia**.
 
-ntfs-3g (GPL) e macFUSE (licença própria) são projetos de terceiros, instalados separadamente e não distribuídos aqui.
+ntfs-3g (GPL) e macFUSE (licença própria) são projetos de terceiros, instalados separadamente e não distribuídos aqui — veja [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 Este projeto não tem vínculo com Microsoft, Paragon Software, Tuxera ou macFUSE.
