@@ -18,7 +18,7 @@ BIN_DIR=$(swift build -c release --package-path "$ROOT/App" --show-bin-path)
 
 step "Assembling $(basename "$APP")"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/scripts" "$APP/Contents/Resources/helper"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/scripts" "$APP/Contents/Resources/helper" "$APP/Contents/Resources/patches"
 cp "$BIN_DIR/NTFSDriver" "$APP/Contents/MacOS/NTFSDriver"
 cp "$ROOT/App/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/App/Resources/AppIcon.icns" "$APP/Contents/Resources/"
@@ -31,6 +31,7 @@ done
 # from the bundle, exactly as it does from a git checkout.
 cp "$ROOT/scripts/install.sh" "$ROOT/scripts/uninstall.sh" "$ROOT/scripts/build-ntfs3g.sh" "$APP/Contents/Resources/scripts/"
 cp "$ROOT/helper/ntfsdriver-helper" "$APP/Contents/Resources/helper/"
+cp "$ROOT"/patches/*.patch "$APP/Contents/Resources/patches/"
 chmod 755 "$APP/Contents/Resources/scripts/"*.sh "$APP/Contents/Resources/helper/ntfsdriver-helper"
 
 step "Signing (ad hoc)"

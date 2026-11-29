@@ -20,6 +20,8 @@ readonly NTFS3G_SHA256="8a75293f07bf40df5701d296de32a4cb0e46d6ae135abb4f41b438df
 readonly NTFS3G_URL="https://github.com/tuxera/ntfs-3g/archive/refs/tags/${NTFS3G_VERSION}.tar.gz"
 readonly PREFIX="/opt/ntfsdriver"
 readonly SYSTEM_LIBFUSE="/usr/local/lib/libfuse.2.dylib"
+PATCHES="$(cd "$(dirname "$0")/.." && pwd)/patches"
+readonly PATCHES
 
 WORKDIR=${1:?usage: build-ntfs3g.sh <workdir>}
 mkdir -p "$WORKDIR"
@@ -49,6 +51,13 @@ echo "${NTFS3G_SHA256}  ${TARBALL}" | shasum -a 256 -c - >/dev/null \
 rm -rf "$SRC" "$STAGE"
 tar -xzf "$TARBALL" -C "$WORKDIR"
 cd "$SRC"
+
+step "Applying macOS patches"
+for patch_file in "$PATCHES"/*.patch; do
+  [[ -f $patch_file ]] || continue
+  patch -p1 -s -N <"$patch_file" || fail "could not apply $(basename "$patch_file")"
+  echo "    $(basename "$patch_file")"
+done
 
 step "Configuring"
 export LIBTOOLIZE=glibtoolize

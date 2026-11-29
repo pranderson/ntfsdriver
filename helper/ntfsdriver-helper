@@ -263,20 +263,32 @@ cmd_mount() {
   volname=$(plist_key VolumeName)
   mp=$(choose_mountpoint "${volname:-NTFS}")
   mkdir -p "$mp"
+  chown "$CALLER_UID:$CALLER_GID" "$mp"
 
   local backend opts
   backend=$(fuse_backend)
   opts="volname=$(sanitize_name "${volname:-NTFS}" | tr ',' ' ')"
   opts+=",local,noatime,windows_names,user_xattr"
   opts+=",uid=$CALLER_UID,gid=$CALLER_GID,dmask=022,fmask=133"
-  opts+=",allow_other,nodev,nosuid,big_writes,auto_cache,negative_vncache"
+  opts+=",nodev,nosuid,big_writes,auto_cache,negative_vncache"
   if [[ $backend == fskit ]]; then
     opts+=",backend=fskit"
   fi
 
-  log "mounting $DEV at $mp (backend=$backend)"
+  # ntfs-3g runs as the calling user, not as root:
+  #  * FSKit extensions are registered per user, so a root process cannot
+  #    use macFUSE's FSKit backend at all;
+  #  * the code that parses on-disk structures of an external (possibly
+  #    untrusted) disk then never runs with root privileges.
+  # The user is given access to this one partition's device node for the
+  # lifetime of the mount; it is handed back to root on unmount.
+  chown "$CALLER_UID" "/dev/$DEV"
+
+  log "mounting $DEV at $mp (backend=$backend, uid=$CALLER_UID)"
   local rc=0 output
-  output=$("$NTFS3G" "/dev/$DEV" "$mp" -o "$opts" 2>&1) || rc=$?
+  output=$(launchctl asuser "$CALLER_UID" \
+             sudo -u "#$CALLER_UID" -g "#$CALLER_GID" -- \
+             "$NTFS3G" "/dev/$DEV" "$mp" -o "$opts" 2>&1) || rc=$?
   if [[ -n $output ]]; then
     log "ntfs-3g: $output"
   fi
@@ -300,6 +312,7 @@ cmd_mount() {
   fi
 
   if (( rc != 0 )); then
+    restore_device_owner
     remove_mountpoint_if_empty "$mp"
     # Give the user their read-only access back.
     diskutil mount readOnly "/dev/$DEV" >/dev/null 2>&1 || true
@@ -343,8 +356,16 @@ cmd_unmount() {
   fi
 
   rm -f "$(state_file)"
+  restore_device_owner
   remove_mountpoint_if_empty "$mp"
   log "unmounted $DEV from $mp"
+}
+
+# Hand the device node back to its macOS default owner (root:operator).
+restore_device_owner() {
+  if [[ -b /dev/$DEV ]]; then
+    chown root:operator "/dev/$DEV" 2>/dev/null || true
+  fi
 }
 
 cmd_verify() {
