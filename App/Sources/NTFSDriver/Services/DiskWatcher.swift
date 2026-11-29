@@ -41,7 +41,7 @@ struct DiskDescription: Equatable {
         func value<T>(_ key: CFString) -> T? { info[key as String] as? T }
 
         bsdName = bsd
-        wholeDisk = DADiskCopyWholeDisk(disk).flatMap { DADiskGetBSDName($0) }.map { String(cString: $0) }
+        wholeDisk = Self.wholeDiskName(of: disk, bsdName: bsd)
         volumeKind = value(kDADiskDescriptionVolumeKindKey)
         volumeName = value(kDADiskDescriptionVolumeNameKey)
         if let uuid = info[kDADiskDescriptionVolumeUUIDKey as String] {
@@ -57,6 +57,27 @@ struct DiskDescription: Equatable {
         busProtocol = value(kDADiskDescriptionDeviceProtocolKey)
         deviceModel = (value(kDADiskDescriptionDeviceModelKey) as String?)?
             .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// BSD name of the whole disk ("disk4" for "disk4s2").
+    ///
+    /// DADiskGetBSDName returns a pointer into the DADisk object, so the
+    /// whole-disk object must stay alive while the string is copied —
+    /// otherwise the result is garbage from freed memory.
+    static func wholeDiskName(of disk: DADisk, bsdName: String) -> String? {
+        if let whole = DADiskCopyWholeDisk(disk) {
+            let name: String? = withExtendedLifetime(whole) {
+                DADiskGetBSDName(whole).map { String(cString: $0) }
+            }
+            if let name, name.range(of: #"^disk[0-9]+$"#, options: .regularExpression) != nil {
+                return name
+            }
+        }
+        // Fallback: strip the partition suffix.
+        if let range = bsdName.range(of: #"^disk[0-9]+"#, options: .regularExpression) {
+            return String(bsdName[range])
+        }
+        return nil
     }
 }
 
