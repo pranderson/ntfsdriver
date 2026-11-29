@@ -1,0 +1,265 @@
+import AppKit
+import Foundation
+
+struct Notice: Identifiable, Equatable {
+    enum Kind { case success, error }
+    enum Action { case openExtensionSettings, runInstaller }
+
+    let id = UUID()
+    let kind: Kind
+    let title: String
+    var detail: String = ""
+    var action: Action?
+
+    static func == (lhs: Notice, rhs: Notice) -> Bool { lhs.id == rhs.id }
+}
+
+struct VerifyReport: Equatable {
+    let passed: Bool
+    let text: String
+}
+
+/// Single source of truth for connected NTFS volumes and every action on them.
+@MainActor
+final class DiskStore: ObservableObject {
+    @Published private(set) var volumes: [NTFSVolume] = []
+    @Published private(set) var busy: [String: BusyReason] = [:]
+    @Published private(set) var setup = SetupStatus()
+    @Published var notice: Notice?
+    @Published var reports: [String: VerifyReport] = [:]
+
+    let preferences: Preferences
+
+    private var disks: [String: DiskDescription] = [:]
+    private var knownMountPoints: [String: String] = [:]
+    private var autoHandled: Set<String> = []
+    private var watcher: DiskWatcher?
+    private var observers: [NSObjectProtocol] = []
+    private var noticeDismissal: Task<Void, Never>?
+
+    init(preferences: Preferences) {
+        self.preferences = preferences
+
+        watcher = DiskWatcher()
+        watcher?.onEvent = { [weak self] event in
+            MainActor.assumeIsolated { self?.handle(event) }
+        }
+        watcher?.start()
+
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshMounts() }
+            })
+        }
+
+        Task { await refreshSetup() }
+    }
+
+    /// Static store used to render README screenshots; touches no real disks.
+    init(preferences: Preferences, previewVolumes: [NTFSVolume], notice: Notice? = nil) {
+        self.preferences = preferences
+        self.volumes = previewVolumes
+        self.notice = notice
+        self.setup = SetupStatus(macFUSE: true, engine: true, helper: true, checked: true)
+    }
+
+    var hasWritableVolume: Bool { volumes.contains { $0.mode == .readWrite } }
+
+    // MARK: - State
+
+    func refreshSetup() async {
+        setup = await SetupChecker.check()
+    }
+
+    func refreshMounts() {
+        let entries = MountTable.entries()
+        volumes = disks.values
+            .map { NTFSVolume(disk: $0, mount: mountEntry(for: $0.bsdName, in: entries)) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func mountEntry(for bsdName: String, in entries: [MountEntry]) -> MountEntry? {
+        if let entry = entries.first(where: { $0.from == "/dev/\(bsdName)" }) {
+            return entry
+        }
+        // Some macFUSE backends do not report the device in the mount table;
+        // fall back to what the helper told us, or to its root-owned record.
+        let recorded = knownMountPoints[bsdName]
+            ?? (try? String(contentsOfFile: "/var/run/ntfsdriver.\(bsdName).mountpoint", encoding: .utf8))?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let path = recorded, !path.isEmpty {
+            return entries.first(where: { $0.path == path })
+        }
+        return nil
+    }
+
+    private func handle(_ event: DiskWatcher.Event) {
+        switch event {
+        case .appeared(let disk):
+            guard disk.isExternalNTFS else { return }
+            disks[disk.bsdName] = disk
+            refreshMounts()
+            scheduleAutoEnable(disk.bsdName)
+        case .changed(let disk):
+            if disk.isExternalNTFS {
+                disks[disk.bsdName] = disk
+            }
+            refreshMounts()
+        case .disappeared(let bsdName):
+            disks.removeValue(forKey: bsdName)
+            knownMountPoints.removeValue(forKey: bsdName)
+            autoHandled.remove(bsdName)
+            reports.removeValue(forKey: bsdName)
+            refreshMounts()
+        }
+    }
+
+    /// Paragon-style behaviour: when an NTFS disk shows up, make it writable.
+    private func scheduleAutoEnable(_ bsdName: String) {
+        guard preferences.autoEnableWrite, !autoHandled.contains(bsdName) else { return }
+        autoHandled.insert(bsdName)
+
+        Task {
+            // Let macOS finish its own read-only mount first.
+            try? await Task.sleep(for: .seconds(2))
+            if !setup.checked { await refreshSetup() }
+            refreshMounts()
+            guard setup.isReady,
+                  let volume = volumes.first(where: { $0.bsdName == bsdName }),
+                  volume.mode != .readWrite,
+                  !preferences.isAlwaysReadOnly(volume.disk.volumeUUID)
+            else { return }
+            await enableWrite(volume)
+        }
+    }
+
+    // MARK: - Actions
+
+    func enableWrite(_ volume: NTFSVolume) async {
+        await perform(volume, .enablingWrite) {
+            switch await Helper.mount(volume.bsdName) {
+            case .success(let path):
+                if !path.isEmpty { self.knownMountPoints[volume.bsdName] = path }
+                self.show(Notice(kind: .success, title: String(localized: "“\(volume.name)” is ready for writing")))
+            case .failure(let error):
+                self.show(error)
+            }
+        }
+    }
+
+    func mountReadOnly(_ volume: NTFSVolume) async {
+        await perform(volume, .mountingReadOnly) {
+            if volume.mode == .readWrite {
+                if case .failure(let error) = await Helper.unmount(volume.bsdName) {
+                    self.show(error)
+                    return
+                }
+            }
+            if case .failure(let error) = await DiskUtil.mountReadOnly(volume.bsdName) {
+                self.show(error)
+            }
+        }
+    }
+
+    func unmount(_ volume: NTFSVolume) async {
+        await perform(volume, .unmounting) {
+            if case .failure(let error) = await Helper.unmount(volume.bsdName) {
+                self.show(error)
+            }
+        }
+    }
+
+    func eject(_ volume: NTFSVolume) async {
+        await perform(volume, .ejecting) {
+            await self.ejectDisk(volume.wholeDisk, name: volume.name)
+        }
+    }
+
+    func ejectAll() async {
+        let wholeDisks = Dictionary(grouping: volumes, by: \.wholeDisk)
+        for (wholeDisk, members) in wholeDisks {
+            guard let first = members.first else { continue }
+            await perform(first, .ejecting) {
+                await self.ejectDisk(wholeDisk, name: first.name)
+            }
+        }
+    }
+
+    func verify(_ volume: NTFSVolume) async {
+        await perform(volume, .verifying) {
+            let wasWritable = volume.mode == .readWrite
+            if wasWritable, case .failure(let error) = await Helper.unmount(volume.bsdName) {
+                self.show(error)
+                return
+            }
+            let result = await Helper.verify(volume.bsdName)
+            self.reports[volume.bsdName] = VerifyReport(passed: result.passed, text: result.report)
+            if wasWritable {
+                if case .success(let path) = await Helper.mount(volume.bsdName), !path.isEmpty {
+                    self.knownMountPoints[volume.bsdName] = path
+                }
+            }
+        }
+    }
+
+    func reveal(_ volume: NTFSVolume) {
+        guard let path = volume.mount?.path else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
+    }
+
+    func setAlwaysReadOnly(_ volume: NTFSVolume, _ enabled: Bool) {
+        preferences.setAlwaysReadOnly(volume.disk.volumeUUID, enabled)
+        objectWillChange.send()
+    }
+
+    func dismissReport(_ volume: NTFSVolume) {
+        reports.removeValue(forKey: volume.bsdName)
+    }
+
+    // MARK: - Helpers
+
+    private func ejectDisk(_ wholeDisk: String, name: String) async {
+        // Unmount every ntfs-3g volume on this disk first, so that all pending
+        // writes are flushed before the disk goes away.
+        for member in volumes where member.wholeDisk == wholeDisk && member.mode == .readWrite {
+            if case .failure(let error) = await Helper.unmount(member.bsdName) {
+                show(error)
+                return
+            }
+        }
+        switch await DiskUtil.eject(wholeDisk) {
+        case .success:
+            show(Notice(kind: .success, title: String(localized: "It is now safe to unplug “\(name)”")))
+        case .failure(let error):
+            show(error)
+        }
+    }
+
+    private func perform(_ volume: NTFSVolume, _ reason: BusyReason, _ body: () async -> Void) async {
+        guard busy[volume.id] == nil else { return }
+        busy[volume.id] = reason
+        await body()
+        busy[volume.id] = nil
+        refreshMounts()
+    }
+
+    private func show(_ error: DriverError) {
+        var action: Notice.Action?
+        if error.opensExtensionSettings { action = .openExtensionSettings }
+        if error.needsSetup { action = .runInstaller }
+        show(Notice(kind: .error, title: error.title, detail: error.detail, action: action))
+        if error.needsSetup { Task { await refreshSetup() } }
+    }
+
+    func show(_ notice: Notice) {
+        self.notice = notice
+        noticeDismissal?.cancel()
+        guard notice.kind == .success else { return }
+        noticeDismissal = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, self.notice?.id == notice.id else { return }
+            self.notice = nil
+        }
+    }
+}

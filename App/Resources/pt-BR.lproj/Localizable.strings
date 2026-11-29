@@ -1,0 +1,102 @@
+/* NTFS Driver — Português (Brasil) */
+
+/* Header */
+"Read & write Windows drives" = "Leitura e escrita em discos do Windows";
+"Settings" = "Ajustes";
+"Back" = "Voltar";
+
+/* Volume states */
+"Read & Write" = "Leitura e escrita";
+"Read-Only" = "Somente leitura";
+"Not Mounted" = "Desmontado";
+
+/* Volume card */
+"%@ used" = "%@ usados";
+"%@ free" = "%@ livres";
+"Enable Writing" = "Ativar escrita";
+"Open" = "Abrir";
+"Show in Finder" = "Mostrar no Finder";
+"Eject safely" = "Ejetar com segurança";
+"More actions" = "Mais ações";
+"Mount with read & write access" = "Montar com leitura e escrita";
+"Finish setup first" = "Conclua a configuração primeiro";
+"Mount Read-Only" = "Montar somente leitura";
+"Unmount" = "Desmontar";
+"Verify Volume" = "Verificar volume";
+"Always Mount Read-Only" = "Sempre montar somente leitura";
+"Untitled" = "Sem nome";
+
+/* Busy states */
+"Enabling writing…" = "Ativando escrita…";
+"Mounting read-only…" = "Montando somente leitura…";
+"Unmounting safely…" = "Desmontando com segurança…";
+"Ejecting…" = "Ejetando…";
+"Verifying volume…" = "Verificando volume…";
+
+/* Verify report */
+"No problems found" = "Nenhum problema encontrado";
+"Problems found" = "Problemas encontrados";
+"Run “chkdsk /f” on this disk in Windows to repair it." = "Execute “chkdsk /f” neste disco no Windows para repará-lo.";
+
+/* Empty state */
+"Connect an NTFS drive" = "Conecte um disco NTFS";
+"External drives formatted on Windows will appear here, ready for reading and writing." = "Discos externos formatados no Windows aparecem aqui, prontos para leitura e escrita.";
+
+/* Footer */
+"Eject All" = "Ejetar todos";
+"Quit" = "Sair";
+
+/* Setup */
+"Finish setup to enable writing" = "Conclua a configuração para ativar a escrita";
+"macFUSE" = "macFUSE";
+"File system bridge" = "Ponte de sistema de arquivos";
+"NTFS engine" = "Motor NTFS";
+"ntfs-3g, built from source" = "ntfs-3g, compilado do código-fonte";
+"ntfs-3g" = "ntfs-3g";
+"Privileged helper" = "Assistente privilegiado";
+"Mounts disks without asking every time" = "Monta discos sem pedir senha toda vez";
+"sudo-authorized" = "autorizado via sudo";
+"Install in Terminal" = "Instalar no Terminal";
+"Check again" = "Verificar novamente";
+"Open System Settings" = "Abrir Ajustes do Sistema";
+"Run Installer" = "Executar instalador";
+
+/* Settings page */
+"General" = "Geral";
+"Enable writing automatically" = "Ativar escrita automaticamente";
+"When an NTFS drive is connected, mount it with read & write access." = "Ao conectar um disco NTFS, montá-lo com leitura e escrita.";
+"Open at login" = "Abrir ao iniciar sessão";
+"Components" = "Componentes";
+"Repair / Reinstall" = "Reparar / Reinstalar";
+"Extensions…" = "Extensões…";
+"Log" = "Registro";
+"About" = "Sobre";
+"NTFS Driver %@" = "NTFS Driver %@";
+"Free and open source · MIT License" = "Livre e de código aberto · Licença MIT";
+"Open the project on GitHub" = "Abrir o projeto no GitHub";
+"Provided “as is”, without warranty of any kind. Always keep a backup of important files." = "Fornecido “como está”, sem garantia de qualquer tipo. Mantenha sempre um backup dos arquivos importantes.";
+"Powered by ntfs-3g (GPL) and macFUSE, installed separately." = "Usa ntfs-3g (GPL) e macFUSE, instalados separadamente.";
+
+/* Notices */
+"“%@” is ready for writing" = "“%@” está pronto para escrita";
+"It is now safe to unplug “%@”" = "Agora você pode desconectar “%@” com segurança";
+
+/* Errors */
+"Windows did not shut down completely" = "O Windows não foi desligado completamente";
+"Writing was blocked to protect your files. Start Windows, shut it down with Shift + Shut Down (or disable Fast Startup), then reconnect the disk. Read-only access was restored." = "A escrita foi bloqueada para proteger seus arquivos. Inicie o Windows, desligue com Shift + Desligar (ou desative a Inicialização Rápida) e reconecte o disco. O acesso somente leitura foi restaurado.";
+"The volume needs repair" = "O volume precisa de reparo";
+"NTFS reported inconsistencies. Run “chkdsk /f” on this disk in Windows before writing to it from the Mac." = "O NTFS relatou inconsistências. Execute “chkdsk /f” neste disco no Windows antes de gravar nele pelo Mac.";
+"macFUSE could not mount the disk" = "O macFUSE não conseguiu montar o disco";
+"Make sure macFUSE is enabled in System Settings › General › Login Items & Extensions › File System Extensions." = "Verifique se o macFUSE está ativado em Ajustes do Sistema › Geral › Itens de Início e Extensões › Extensões do Sistema de Arquivos.";
+"Components missing" = "Componentes ausentes";
+"The NTFS engine or macFUSE is not installed correctly. Run the installer again." = "O motor NTFS ou o macFUSE não está instalado corretamente. Execute o instalador novamente.";
+"The disk is in use" = "O disco está em uso";
+"Close any files or apps using this disk and try again." = "Feche os arquivos ou apps que estão usando este disco e tente novamente.";
+"Still saving data" = "Ainda gravando dados";
+"The disk is still finishing writes. Wait a moment before unplugging it, then try again." = "O disco ainda está terminando de gravar. Aguarde um momento antes de desconectá-lo e tente novamente.";
+"Helper not authorized" = "Assistente não autorizado";
+"The privileged helper is not installed. Run the installer to finish setup." = "O assistente privilegiado não está instalado. Execute o instalador para concluir a configuração.";
+"The operation failed" = "A operação falhou";
+"See %@ for details." = "Veja %@ para mais detalhes.";
+"Could not mount" = "Não foi possível montar";
+"Could not eject" = "Não foi possível ejetar";

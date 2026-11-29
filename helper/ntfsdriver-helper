@@ -1,0 +1,384 @@
+#!/bin/bash
+#
+# ntfsdriver-helper — privileged helper for NTFS Driver.
+#
+# Installed root-owned at:
+#   /Library/PrivilegedHelperTools/com.pranderson.ntfsdriver.helper
+# and invoked by the menu bar app through `sudo -n` (see /etc/sudoers.d/ntfsdriver).
+#
+# It deliberately does very little:
+#   * mount an EXTERNAL NTFS partition read-write with ntfs-3g,
+#   * unmount it safely (waits for ntfs-3g to flush everything to disk),
+#   * run a read-only consistency check (ntfsfix --no-action).
+#
+# Every argument is validated against a strict pattern and against what macOS
+# reports about the device. Nothing coming from the caller is ever evaluated by
+# a shell. Internal disks are always refused.
+#
+# Usage:
+#   ntfsdriver-helper mount   <diskNsM>     -> prints the mount point
+#   ntfsdriver-helper unmount <diskNsM>
+#   ntfsdriver-helper verify  <diskNsM>     -> prints the ntfsfix report
+#   ntfsdriver-helper version
+#
+# Exit codes:
+#   0        success
+#   11..22   passed through from ntfs-3g (11 syntax, 12 not NTFS, 13 corrupt,
+#            14 Windows hibernated / Fast Startup, 15 unclean unmount,
+#            16 locked, 18 unknown, 19 no privilege, 21 FUSE error, 22 insecure)
+#   64       usage error
+#   65       refused: not an external NTFS partition
+#   66       ntfs-3g engine or macFUSE missing / insecurely installed
+#   67       device busy (files in use) or another operation in progress
+#   68       timed out waiting for ntfs-3g to finish writing
+#   69       generic failure (see /var/log/ntfsdriver.log)
+
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export LC_ALL=C
+umask 022
+
+readonly VERSION="1.0.0"
+readonly PREFIX="/opt/ntfsdriver"
+readonly NTFS3G="$PREFIX/bin/ntfs-3g"
+readonly NTFSFIX="$PREFIX/bin/ntfsfix"
+readonly MACFUSE_FS="/Library/Filesystems/macfuse.fs"
+readonly CONF="/Library/Application Support/NTFSDriver/helper.conf"
+readonly LOG="/var/log/ntfsdriver.log"
+
+log() {
+  printf '%s [%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${SUDO_USER:-root}" "$*" >>"$LOG" 2>/dev/null || true
+}
+
+die() {
+  local code=$1; shift
+  echo "error: $*" >&2
+  log "ERROR($code) $*"
+  exit "$code"
+}
+
+# ---------------------------------------------------------------------------
+# Preconditions
+# ---------------------------------------------------------------------------
+
+[[ ${EUID} -eq 0 ]] || die 64 "must be run as root (through sudo)"
+
+# The user who invoked sudo. sudo sets these itself; they cannot be forged by
+# the caller because sudo resets the environment.
+readonly CALLER_UID="${SUDO_UID:-0}"
+readonly CALLER_GID="${SUDO_GID:-0}"
+[[ $CALLER_UID =~ ^[0-9]+$ && $CALLER_GID =~ ^[0-9]+$ ]] || die 64 "invalid caller identity"
+
+usage() { die 64 "usage: ntfsdriver-helper <mount|unmount|verify> <diskNsM> | version"; }
+
+# A file we execute as root must be owned by root and not writable by anyone
+# else — otherwise any process running as the user could replace it.
+assert_root_owned() {
+  local path=$1 owner perms
+  [[ -e $path ]] || die 66 "missing: $path"
+  owner=$(stat -f %Su "$path")
+  perms=$(stat -f %Lp "$path")
+  [[ $owner == root ]] || die 66 "not owned by root: $path"
+  # group/other must not have write permission
+  (( (8#$perms & 8#022) == 0 )) || die 66 "writable by non-root users: $path"
+}
+
+check_engine() {
+  assert_root_owned "$PREFIX"
+  assert_root_owned "$PREFIX/bin"
+  assert_root_owned "$NTFS3G"
+  [[ -d $MACFUSE_FS ]] || die 66 "macFUSE is not installed"
+}
+
+# ---------------------------------------------------------------------------
+# Device validation
+# ---------------------------------------------------------------------------
+
+DEV=""
+INFO=""
+
+plist_key() {
+  plutil -extract "$1" raw -o - - <<<"$INFO" 2>/dev/null || true
+}
+
+validate_device() {
+  local dev=$1
+  [[ $dev =~ ^disk[0-9]{1,3}s[0-9]{1,3}$ ]] || die 64 "invalid device identifier"
+  [[ -b /dev/$dev ]] || die 65 "no such device: $dev"
+
+  INFO=$(diskutil info -plist "/dev/$dev" 2>/dev/null) || die 65 "cannot read device info"
+
+  local internal whole
+  internal=$(plist_key Internal)
+  whole=$(plist_key WholeDisk)
+
+  [[ $whole == false ]]    || die 65 "refusing whole disks; pass a partition"
+  [[ $internal == false ]] || die 65 "refusing internal disks"
+  # Do not trust labels or partition types (exFAT uses the same GPT type as
+  # NTFS): read the OEM ID in the boot sector, which is "NTFS    " for NTFS.
+  has_ntfs_signature "$dev" || die 65 "not an NTFS partition: $dev"
+  DEV=$dev
+}
+
+has_ntfs_signature() {
+  local oem
+  # 4096 bytes is a multiple of both 512- and 4K-sector devices.
+  oem=$(dd if="/dev/r$1" bs=4096 count=1 2>/dev/null | dd bs=1 skip=3 count=8 2>/dev/null) || return 1
+  [[ $oem == "NTFS    " ]]
+}
+
+# Root-owned record of where ntfs-3g mounted a device, for backends that do
+# not report the device in the mount table. Cleared at reboot.
+state_file() { printf '/var/run/ntfsdriver.%s.mountpoint' "$DEV"; }
+
+# Prints "<fstype>|<mountpoint>" for the current mount of $DEV, if any.
+current_mount() {
+  local line
+  while IFS= read -r line; do
+    if [[ $line =~ ^/dev/${DEV}\ on\ (.+)\ \(([^,\)]+) ]]; then
+      printf '%s|%s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}"
+      return 0
+    fi
+  done < <(mount)
+
+  # Fallback: our own record, valid only while ntfs-3g is serving the device.
+  local file mp
+  file=$(state_file)
+  if [[ -f $file ]] && ntfs3g_running; then
+    mp=$(head -n1 "$file")
+    if [[ $mp == /Volumes/* ]] && is_mountpoint "$mp"; then
+      printf 'fuse|%s\n' "$mp"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+ntfs3g_running() {
+  pgrep -f "^${NTFS3G} /dev/${DEV}( |$)" >/dev/null 2>&1
+}
+
+# ---------------------------------------------------------------------------
+# Locking (one operation per device at a time)
+# ---------------------------------------------------------------------------
+
+LOCKDIR=""
+acquire_lock() {
+  LOCKDIR="/var/run/ntfsdriver.${DEV}.lock"
+  if ! mkdir "$LOCKDIR" 2>/dev/null; then
+    local pid
+    pid=$(cat "$LOCKDIR/pid" 2>/dev/null || true)
+    if [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null; then
+      die 67 "another operation is in progress for $DEV"
+    fi
+    rm -rf "$LOCKDIR"
+    mkdir "$LOCKDIR" || die 67 "cannot acquire lock for $DEV"
+  fi
+  echo $$ >"$LOCKDIR/pid"
+  trap 'rm -rf "$LOCKDIR"' EXIT
+}
+
+# ---------------------------------------------------------------------------
+# Mount point helpers
+# ---------------------------------------------------------------------------
+
+sanitize_name() {
+  local name=$1
+  name=${name//\//-}                       # no path separators
+  name=$(printf '%s' "$name" | tr -d '\000-\037\177')  # no control chars
+  while [[ $name == .* ]]; do name=${name#.}; done     # no leading dots
+  name=${name:0:64}
+  [[ -n $name ]] || name="NTFS"
+  printf '%s' "$name"
+}
+
+is_mountpoint() {
+  [[ -d $1 ]] && [[ $(stat -f %d "$1") != $(stat -f %d "$(dirname "$1")") ]]
+}
+
+choose_mountpoint() {
+  local base candidate n=1
+  base="/Volumes/$(sanitize_name "$1")"
+  candidate=$base
+  while [[ -e $candidate ]]; do
+    if [[ -d $candidate ]] && ! is_mountpoint "$candidate" && [[ -z $(ls -A "$candidate" 2>/dev/null) ]]; then
+      break  # empty leftover directory: reuse it
+    fi
+    candidate="$base $n"
+    n=$((n + 1))
+    (( n < 100 )) || die 69 "cannot find a free mount point"
+  done
+  printf '%s' "$candidate"
+}
+
+remove_mountpoint_if_empty() {
+  local mp=$1
+  [[ $mp == /Volumes/* ]] || return 0
+  if [[ -d $mp ]] && ! is_mountpoint "$mp"; then
+    rmdir "$mp" 2>/dev/null || true
+  fi
+}
+
+# Which macFUSE backend to use. "fskit" works without a kernel extension on
+# recent macOS; "kext" is the classic backend. Override in $CONF with
+# backend=fskit|kext. Default: fskit on macOS 26+, kext otherwise.
+fuse_backend() {
+  local configured=""
+  if [[ -f $CONF ]]; then
+    assert_root_owned "$CONF"
+    configured=$(sed -n -E 's/^backend=(fskit|kext)$/\1/p' "$CONF" | head -n1)
+  fi
+  if [[ -n $configured ]]; then
+    printf '%s' "$configured"
+    return
+  fi
+  local major
+  major=$(sw_vers -productVersion | cut -d. -f1)
+  if (( major >= 26 )); then printf 'fskit'; else printf 'kext'; fi
+}
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+
+cmd_mount() {
+  check_engine
+  acquire_lock
+
+  local state fstype mp
+  if state=$(current_mount); then
+    fstype=${state%%|*}
+    mp=${state#*|}
+    if [[ $fstype != ntfs ]]; then
+      # Already mounted through ntfs-3g.
+      printf '%s\n' "$mp"
+      return 0
+    fi
+    # Mounted read-only by the built-in macOS driver: release it first.
+    log "unmounting built-in read-only mount of $DEV at $mp"
+    diskutil unmount "/dev/$DEV" >/dev/null 2>&1 || die 67 "the disk is in use; close any open files and try again"
+  fi
+
+  local volname
+  volname=$(plist_key VolumeName)
+  mp=$(choose_mountpoint "${volname:-NTFS}")
+  mkdir -p "$mp"
+
+  local backend opts
+  backend=$(fuse_backend)
+  opts="volname=$(sanitize_name "${volname:-NTFS}" | tr ',' ' ')"
+  opts+=",local,noatime,windows_names"
+  opts+=",uid=$CALLER_UID,gid=$CALLER_GID,dmask=022,fmask=133"
+  opts+=",allow_other,nodev,nosuid,big_writes,auto_cache,negative_vncache"
+  if [[ $backend == fskit ]]; then
+    opts+=",backend=fskit"
+  fi
+
+  log "mounting $DEV at $mp (backend=$backend)"
+  local rc=0 output
+  output=$("$NTFS3G" "/dev/$DEV" "$mp" -o "$opts" 2>&1) || rc=$?
+  if [[ -n $output ]]; then
+    log "ntfs-3g: $output"
+  fi
+
+  if (( rc == 0 )); then
+    # ntfs-3g daemonizes before the mount is established (always so with the
+    # FSKit backend), so confirm the volume really appeared.
+    local i
+    for ((i = 0; i < 40; i++)); do
+      is_mountpoint "$mp" && break
+      sleep 0.25
+    done
+    if ! is_mountpoint "$mp"; then
+      # The mount never happened, so nothing was written: it is safe to stop
+      # the waiting ntfs-3g process.
+      pkill -f "^${NTFS3G} /dev/${DEV}( |$)" 2>/dev/null || true
+      output="macFUSE did not complete the mount. If you are on macOS 26 or later, enable macFUSE in System Settings > General > Login Items & Extensions > File System Extensions."
+      log "mount of $DEV timed out: $output"
+      rc=21
+    fi
+  fi
+
+  if (( rc != 0 )); then
+    remove_mountpoint_if_empty "$mp"
+    # Give the user their read-only access back.
+    diskutil mount readOnly "/dev/$DEV" >/dev/null 2>&1 || true
+    echo "$output" >&2
+    log "mount of $DEV failed with code $rc"
+    exit "$rc"
+  fi
+
+  printf '%s\n' "$mp" >"$(state_file)"
+  chmod 644 "$(state_file)"
+  printf '%s\n' "$mp"
+  log "mounted $DEV read-write at $mp"
+}
+
+cmd_unmount() {
+  acquire_lock
+
+  local state fstype mp
+  if ! state=$(current_mount); then
+    log "$DEV was not mounted"
+    return 0
+  fi
+  fstype=${state%%|*}
+  mp=${state#*|}
+
+  sync
+  if [[ $fstype == ntfs ]]; then
+    diskutil unmount "/dev/$DEV" >/dev/null 2>&1 || die 67 "the disk is in use; close any open files and try again"
+  else
+    if ! umount "$mp" 2>/dev/null; then
+      diskutil unmount "$mp" >/dev/null 2>&1 || die 67 "the disk is in use; close any open files and try again"
+    fi
+    # ntfs-3g keeps running until every pending write has reached the disk.
+    # Never kill it: wait for it to exit on its own.
+    local i
+    for ((i = 0; i < 120; i++)); do
+      ntfs3g_running || break
+      sleep 0.5
+    done
+    ntfs3g_running && die 68 "ntfs-3g is still flushing data to $DEV; do not unplug the disk yet"
+  fi
+
+  rm -f "$(state_file)"
+  remove_mountpoint_if_empty "$mp"
+  log "unmounted $DEV from $mp"
+}
+
+cmd_verify() {
+  check_engine
+  assert_root_owned "$NTFSFIX"
+  acquire_lock
+
+  local state fstype
+  if state=$(current_mount); then
+    fstype=${state%%|*}
+    [[ $fstype == ntfs ]] || die 67 "unmount the read-write volume before verifying"
+  fi
+
+  log "verifying $DEV (read-only)"
+  local rc=0
+  "$NTFSFIX" --no-action "/dev/$DEV" 2>&1 || rc=$?
+  log "verify of $DEV finished with code $rc"
+  exit "$rc"
+}
+
+# ---------------------------------------------------------------------------
+
+[[ $# -ge 1 ]] || usage
+case $1 in
+  version)
+    [[ $# -eq 1 ]] || usage
+    echo "$VERSION"
+    ;;
+  mount|unmount|verify)
+    [[ $# -eq 2 ]] || usage
+    validate_device "$2"
+    "cmd_$1"
+    ;;
+  *)
+    usage
+    ;;
+esac

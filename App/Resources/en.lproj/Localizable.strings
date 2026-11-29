@@ -1,0 +1,3 @@
+/* NTFS Driver — English.
+   The source code uses English strings as keys, so this file only needs
+   entries where the displayed text should differ from the key. */
