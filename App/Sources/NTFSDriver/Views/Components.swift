@@ -166,9 +166,11 @@ struct GradientSwitchStyle: ToggleStyle {
                     .padding(2)
             }
             .animation(.spring(duration: 0.25), value: configuration.isOn)
+            // Only the switch itself responds, like the system switch, so a
+            // stray click on the description never flips a setting.
+            .contentShape(Capsule())
+            .onTapGesture { configuration.isOn.toggle() }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { configuration.isOn.toggle() }
     }
 }
 

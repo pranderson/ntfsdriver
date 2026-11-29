@@ -50,7 +50,9 @@ struct DiskDescription: Equatable {
             volumeUUID = nil
         }
         mediaSize = (value(kDADiskDescriptionMediaSizeKey) as NSNumber?)?.int64Value ?? 0
-        isInternal = value(kDADiskDescriptionDeviceInternalKey) ?? true
+        // Disk images ("Virtual Interface") carry no DeviceInternal key; internal
+        // disks always report true. The helper re-validates independently.
+        isInternal = value(kDADiskDescriptionDeviceInternalKey) ?? false
         isWhole = value(kDADiskDescriptionMediaWholeKey) ?? false
         busProtocol = value(kDADiskDescriptionDeviceProtocolKey)
         deviceModel = (value(kDADiskDescriptionDeviceModelKey) as String?)?
