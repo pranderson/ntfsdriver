@@ -77,6 +77,7 @@ Click the drive icon in the menu bar.
 | **Open** | Opens the drive in Finder. |
 | ⏏ **Eject** | Flushes all data, then ejects. Wait for "safe to unplug". |
 | ⋯ **More** | Mount read-only · Unmount · Verify volume · Always mount read-only |
+| 🔧 **Repair…** | Shown when Windows left the disk's journal open and that PC is gone — closes it after saving an undo snapshot. |
 
 Settings (gear icon): automatic write mode, open at login, component status, logs.
 

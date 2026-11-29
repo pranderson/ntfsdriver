@@ -77,6 +77,7 @@ Clique no ícone de disco na barra de menus.
 | **Abrir** | Abre o disco no Finder. |
 | ⏏ **Ejetar** | Grava tudo que estiver pendente e ejeta. Aguarde o aviso de que é seguro desconectar. |
 | ⋯ **Mais** | Montar somente leitura · Desmontar · Verificar volume · Sempre montar somente leitura |
+| 🔧 **Reparar…** | Aparece quando o Windows deixou o journal do disco aberto e esse PC não existe mais — fecha o journal depois de salvar uma cópia de segurança. |
 
 Ajustes (ícone de engrenagem): escrita automática, abrir ao iniciar sessão, status dos componentes, registro.
 
