@@ -20,6 +20,18 @@ You can confirm the cause with:
 log show --last 5m --predicate 'subsystem BEGINSWITH "io.macfuse"' | grep -i "not enabled"
 ```
 
+### macFUSE does not appear under File System Extensions
+
+macOS sometimes fails to discover macFUSE's extensions. Register them
+explicitly, then quit and reopen System Settings:
+
+```bash
+/Library/Filesystems/macfuse.fs/Contents/Resources/macfuse.app/Contents/MacOS/macfuse install --force
+pluginkit -mAv -p com.apple.fskit.fsmodule | grep -i fuse   # should list two entries
+```
+
+(`install.sh` already does this for you.)
+
 ## "Windows did not shut down completely"
 
 Windows *Fast Startup* and hibernation leave NTFS in a state where writing from

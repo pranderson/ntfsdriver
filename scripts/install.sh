@@ -81,6 +81,17 @@ else
   ok "installed"
 fi
 
+# macFUSE's FSKit extensions are sometimes not discovered by PluginKit, and
+# then never show up in System Settings. Registering them explicitly fixes it.
+MACFUSE_CLI="/Library/Filesystems/macfuse.fs/Contents/Resources/macfuse.app/Contents/MacOS/macfuse"
+if (( MACOS_MAJOR >= 26 )) && [[ -x $MACFUSE_CLI ]]; then
+  if "$MACFUSE_CLI" install --force >/dev/null 2>&1; then
+    ok "file system extension registered"
+  else
+    warn "could not register the macFUSE file system extension automatically"
+  fi
+fi
+
 # ---------------------------------------------------------------------------
 step "Build tools"
 missing=()
