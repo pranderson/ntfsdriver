@@ -41,6 +41,7 @@ macOS can only **read** NTFS drives. Commercial drivers fix that, but cost money
 - 🩺 **Verify** — read-only NTFS consistency check (`ntfsfix --no-action`).
 - 🏷️ **Finder-friendly** — extended attributes, tags and resource forks work (`user_xattr`); names Windows can't handle are blocked.
 - 🛡️ **Protects your data** — refuses to write to disks Windows left hibernated (Fast Startup), which is the #1 cause of NTFS corruption.
+- 🔧 **Repair orphaned journals** — disk from a Windows PC you no longer have? Close the journal it left open, with an exact undo snapshot first.
 - 🚫 **No kernel extension** — uses macFUSE's FSKit backend on macOS 26+, no need to lower your Mac's security.
 - 🌍 **English and Português (Brasil)**, light and dark mode.
 

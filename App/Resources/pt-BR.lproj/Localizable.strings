@@ -100,3 +100,13 @@
 "See %@ for details." = "Veja %@ para mais detalhes.";
 "Could not mount" = "Não foi possível montar";
 "Could not eject" = "Não foi possível ejetar";
+
+/* Journal repair */
+"Saving undo snapshot and repairing…" = "Salvando cópia de segurança e reparando…";
+"Writing was blocked to protect your files. Connect the disk to the Windows PC and eject it safely (or shut Windows down with Shift + Shut Down). If that PC is no longer available, use Repair. Read-only access was restored." = "A escrita foi bloqueada para proteger seus arquivos. Conecte o disco ao PC com Windows e ejete-o com segurança (ou desligue o Windows com Shift + Desligar). Se esse PC não estiver mais disponível, use Reparar. O acesso somente leitura foi restaurado.";
+"Repair…" = "Reparar…";
+"Repair" = "Reparar";
+"Cancel" = "Cancelar";
+"Repair “%@”?" = "Reparar “%@”?";
+"Windows left this disk's journal open (power loss, disk unplugged while in use, or Fast Startup). If that Windows PC is no longer available, NTFS Driver can close the journal so the disk can be written again.\n\n• Operations Windows had in progress when it stopped are discarded — usually whatever was being saved at that moment.\n• The contents of your files are not modified.\n• An exact undo snapshot is saved first in your home folder (NTFSDriver-snapshots).\n\nIf you still have that Windows PC, prefer connecting the disk there and ejecting it safely." = "O Windows deixou o journal deste disco aberto (queda de energia, disco desconectado durante o uso ou Inicialização Rápida). Se esse PC com Windows não estiver mais disponível, o NTFS Driver pode fechar o journal para que o disco volte a aceitar gravações.\n\n• As operações que o Windows tinha em andamento quando parou são descartadas — normalmente o que estava sendo salvo naquele momento.\n• O conteúdo dos seus arquivos não é modificado.\n• Antes, uma cópia de segurança exata é salva na sua pasta pessoal (NTFSDriver-snapshots).\n\nSe você ainda tem esse PC com Windows, prefira conectar o disco nele e ejetá-lo com segurança.";
+"Journal closed. Undo snapshot saved in %@." = "Journal fechado. Cópia de segurança salva em %@.";

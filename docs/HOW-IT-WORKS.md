@@ -83,6 +83,24 @@ disables that switch on macOS only (7 lines).
    successful mount.
 3. Only then does the app call `diskutil eject` and show "safe to unplug".
 
+## Journal repair (opt-in)
+
+When ntfs-3g refuses to write because Windows left the journal open (exit
+14/15), the app offers **Repair…**. Only after the user confirms a dialog
+that explains what is discarded, the helper runs
+`/opt/ntfsdriver/libexec/reset-journal.sh` (root-owned), which:
+
+1. re-validates the partition (external, NTFS signature);
+2. saves an exact, checksum-verified snapshot of every area `ntfsfix` may
+   modify — boot sectors, the first 16 MFT records, `$MFTMirr`, `$LogFile` —
+   plus a `restore.sh` that checks size and NTFS serial before writing back;
+3. runs `ntfsfix` (empties the journal, flags the volume for a Windows
+   check) and verifies the result read-only.
+
+On a test volume, the SHA-256 of the whole partition after *repair + restore*
+is identical to the original — every byte `ntfsfix` touches is covered by the
+snapshot.
+
 ## Security model
 
 The only code that runs with elevated privileges is a ~300-line Bash script

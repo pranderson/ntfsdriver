@@ -109,6 +109,11 @@ WORK=$(mktemp -d -t ntfsdriver)
 trap 'rm -rf "$WORK"' EXIT
 "$ROOT/scripts/build-ntfs3g.sh" "$WORK"
 STAGE="$WORK/stage$PREFIX"
+# The journal repair tool is run by the helper as root, so it lives in the
+# root-owned prefix next to the engine.
+mkdir -p "$STAGE/libexec"
+cp "$ROOT/scripts/reset-journal.sh" "$STAGE/libexec/reset-journal.sh"
+chmod 755 "$STAGE/libexec/reset-journal.sh"
 
 # ---------------------------------------------------------------------------
 step "Installing system components (administrator password required)"

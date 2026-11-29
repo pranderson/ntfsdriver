@@ -29,7 +29,8 @@ done
 
 # The app carries its own installer so "Install in Terminal" works offline
 # from the bundle, exactly as it does from a git checkout.
-cp "$ROOT/scripts/install.sh" "$ROOT/scripts/uninstall.sh" "$ROOT/scripts/build-ntfs3g.sh" "$APP/Contents/Resources/scripts/"
+cp "$ROOT/scripts/install.sh" "$ROOT/scripts/uninstall.sh" "$ROOT/scripts/build-ntfs3g.sh" \
+   "$ROOT/scripts/reset-journal.sh" "$APP/Contents/Resources/scripts/"
 cp "$ROOT/helper/ntfsdriver-helper" "$APP/Contents/Resources/helper/"
 cp "$ROOT"/patches/*.patch "$APP/Contents/Resources/patches/"
 chmod 755 "$APP/Contents/Resources/scripts/"*.sh "$APP/Contents/Resources/helper/ntfsdriver-helper"

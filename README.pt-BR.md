@@ -41,6 +41,7 @@ O **NTFS Driver** oferece a mesma experiência do dia a dia, de graça:
 - 🩺 **Verificação** — checagem de consistência NTFS somente leitura (`ntfsfix --no-action`).
 - 🏷️ **Amigo do Finder** — atributos estendidos, etiquetas e resource forks funcionam (`user_xattr`); nomes que o Windows não aceita são bloqueados.
 - 🛡️ **Protege seus dados** — recusa gravar em discos que o Windows deixou hibernados (Inicialização Rápida), a principal causa de corrupção em NTFS.
+- 🔧 **Repara journals órfãos** — disco de um PC com Windows que você não tem mais? Feche o journal que ele deixou aberto, com uma cópia de segurança exata antes.
 - 🚫 **Sem extensão de kernel** — usa o backend FSKit do macFUSE no macOS 26+, sem reduzir a segurança do Mac.
 - 🌍 **Português (Brasil) e inglês**, modo claro e escuro.
 

@@ -3,7 +3,11 @@ import Foundation
 
 struct Notice: Identifiable, Equatable {
     enum Kind { case success, error }
-    enum Action { case openExtensionSettings, runInstaller }
+    enum Action: Equatable {
+        case openExtensionSettings
+        case runInstaller
+        case repairJournal(String)
+    }
 
     let id = UUID()
     let kind: Kind
@@ -139,16 +143,61 @@ final class DiskStore: ObservableObject {
 
     // MARK: - Actions
 
-    func enableWrite(_ volume: NTFSVolume) async {
+    func enableWrite(_ volume: NTFSVolume, extraDetail: String = "") async {
         await perform(volume, .enablingWrite) {
             switch await Helper.mount(volume.bsdName) {
             case .success(let path):
                 if !path.isEmpty { self.knownMountPoints[volume.bsdName] = path }
-                self.show(Notice(kind: .success, title: String(localized: "“\(volume.name)” is ready for writing")))
+                self.show(Notice(kind: .success,
+                                 title: String(localized: "“\(volume.name)” is ready for writing"),
+                                 detail: extraDetail))
+            case .failure(let error):
+                self.show(error, for: volume)
+            }
+        }
+    }
+
+    /// Offered when ntfs-3g refused to write because Windows left the journal
+    /// open. Asks for explicit confirmation, saves an undo snapshot, closes the
+    /// journal, then enables writing.
+    func repairJournal(_ bsdName: String) async {
+        guard let volume = volumes.first(where: { $0.bsdName == bsdName }) else { return }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Repair “\(volume.name)”?")
+        alert.informativeText = String(localized: """
+        Windows left this disk's journal open (power loss, disk unplugged while in use, or Fast Startup). If that Windows PC is no longer available, NTFS Driver can close the journal so the disk can be written again.
+
+        • Operations Windows had in progress when it stopped are discarded — usually whatever was being saved at that moment.
+        • The contents of your files are not modified.
+        • An exact undo snapshot is saved first in your home folder (NTFSDriver-snapshots).
+
+        If you still have that Windows PC, prefer connecting the disk there and ejecting it safely.
+        """)
+        // The safe choice is the default button.
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        let repair = alert.addButton(withTitle: String(localized: "Repair"))
+        repair.hasDestructiveAction = true
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertSecondButtonReturn else {
+            AppLog.write("journal repair of \(bsdName) cancelled by the user")
+            return
+        }
+
+        var snapshot: String?
+        await perform(volume, .repairingJournal) {
+            switch await Helper.resetJournal(bsdName) {
+            case .success(let path):
+                snapshot = path
+                AppLog.write("journal of \(bsdName) closed; undo snapshot at \(path)")
             case .failure(let error):
                 self.show(error)
             }
         }
+        guard let snapshot, let updated = volumes.first(where: { $0.bsdName == bsdName }) else { return }
+        let detail = String(localized: "Journal closed. Undo snapshot saved in \((snapshot as NSString).abbreviatingWithTildeInPath).")
+        await enableWrite(updated, extraDetail: detail)
     }
 
     func mountReadOnly(_ volume: NTFSVolume) async {
@@ -267,10 +316,11 @@ final class DiskStore: ObservableObject {
         refreshMounts()
     }
 
-    private func show(_ error: DriverError) {
+    private func show(_ error: DriverError, for volume: NTFSVolume? = nil) {
         var action: Notice.Action?
         if error.opensExtensionSettings { action = .openExtensionSettings }
         if error.needsSetup { action = .runInstaller }
+        if error.offersJournalRepair, let volume { action = .repairJournal(volume.bsdName) }
         show(Notice(kind: .error, title: error.title, detail: error.detail, action: action))
         if error.needsSetup { Task { await refreshSetup() } }
     }
@@ -280,7 +330,8 @@ final class DiskStore: ObservableObject {
         noticeDismissal?.cancel()
         guard notice.kind == .success else { return }
         noticeDismissal = Task {
-            try? await Task.sleep(for: .seconds(4))
+            // Give people time to read notices that carry details.
+            try? await Task.sleep(for: .seconds(notice.detail.isEmpty ? 4 : 15))
             guard !Task.isCancelled, self.notice?.id == notice.id else { return }
             self.notice = nil
         }

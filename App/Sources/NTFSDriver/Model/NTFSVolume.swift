@@ -12,9 +12,11 @@ enum BusyReason: Equatable {
     case unmounting
     case ejecting
     case verifying
+    case repairingJournal
 
     var label: String {
         switch self {
+        case .repairingJournal: String(localized: "Saving undo snapshot and repairing…")
         case .enablingWrite: String(localized: "Enabling writing…")
         case .mountingReadOnly: String(localized: "Mounting read-only…")
         case .unmounting: String(localized: "Unmounting safely…")

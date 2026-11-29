@@ -18,6 +18,8 @@ struct DriverError: Error, Identifiable, Equatable {
     let detail: String
     var opensExtensionSettings = false
     var needsSetup = false
+    /// Windows left the journal open; the app can offer to close it.
+    var offersJournalRepair = false
 
     static func == (lhs: DriverError, rhs: DriverError) -> Bool { lhs.id == rhs.id }
 
@@ -27,7 +29,8 @@ struct DriverError: Error, Identifiable, Equatable {
         case 14, 15:
             return DriverError(
                 title: String(localized: "Windows did not shut down completely"),
-                detail: String(localized: "Writing was blocked to protect your files. Start Windows, shut it down with Shift + Shut Down (or disable Fast Startup), then reconnect the disk. Read-only access was restored.")
+                detail: String(localized: "Writing was blocked to protect your files. Connect the disk to the Windows PC and eject it safely (or shut Windows down with Shift + Shut Down). If that PC is no longer available, use Repair. Read-only access was restored."),
+                offersJournalRepair: true
             )
         case 13:
             return DriverError(
@@ -83,6 +86,18 @@ enum Helper {
     static func unmount(_ bsdName: String) async -> Result<Void, DriverError> {
         let result = await Shell.run(Paths.sudo, ["-n", Paths.helper, "unmount", bsdName])
         return result.ok ? .success(()) : .failure(.fromHelper(result))
+    }
+
+    /// Closes a journal left open by Windows, after saving an undo snapshot.
+    /// Returns the snapshot directory.
+    static func resetJournal(_ bsdName: String) async -> Result<String, DriverError> {
+        let result = await Shell.run(Paths.sudo, ["-n", Paths.helper, "reset-journal", bsdName])
+        guard result.ok else { return .failure(.fromHelper(result)) }
+        let snapshot = result.stdout
+            .split(separator: "\n")
+            .first(where: { $0.contains("saved in ") })
+            .map { String($0.components(separatedBy: "saved in ").last ?? "") } ?? ""
+        return .success(snapshot.trimmingCharacters(in: .whitespaces))
     }
 
     static func verify(_ bsdName: String) async -> (passed: Bool, report: String) {

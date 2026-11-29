@@ -9,16 +9,20 @@
 # It deliberately does very little:
 #   * mount an EXTERNAL NTFS partition read-write with ntfs-3g,
 #   * unmount it safely (waits for ntfs-3g to flush everything to disk),
-#   * run a read-only consistency check (ntfsfix --no-action).
+#   * run a read-only consistency check (ntfsfix --no-action),
+#   * close a journal left open by a Windows machine that is gone, after
+#     saving an exact undo snapshot (only on explicit user confirmation in
+#     the app; see scripts/reset-journal.sh).
 #
 # Every argument is validated against a strict pattern and against what macOS
 # reports about the device. Nothing coming from the caller is ever evaluated by
 # a shell. Internal disks are always refused.
 #
 # Usage:
-#   ntfsdriver-helper mount   <diskNsM>     -> prints the mount point
-#   ntfsdriver-helper unmount <diskNsM>
-#   ntfsdriver-helper verify  <diskNsM>     -> prints the ntfsfix report
+#   ntfsdriver-helper mount         <diskNsM>  -> prints the mount point
+#   ntfsdriver-helper unmount       <diskNsM>
+#   ntfsdriver-helper verify        <diskNsM>  -> prints the ntfsfix report
+#   ntfsdriver-helper reset-journal <diskNsM>  -> prints the snapshot location
 #   ntfsdriver-helper version
 #
 # Exit codes:
@@ -42,6 +46,7 @@ readonly VERSION="1.0.0"
 readonly PREFIX="/opt/ntfsdriver"
 readonly NTFS3G="$PREFIX/bin/ntfs-3g"
 readonly NTFSFIX="$PREFIX/bin/ntfsfix"
+readonly RESET_JOURNAL="$PREFIX/libexec/reset-journal.sh"
 readonly MACFUSE_FS="/Library/Filesystems/macfuse.fs"
 readonly CONF="/Library/Application Support/NTFSDriver/helper.conf"
 readonly LOG="/var/log/ntfsdriver.log"
@@ -69,7 +74,7 @@ readonly CALLER_UID="${SUDO_UID:-0}"
 readonly CALLER_GID="${SUDO_GID:-0}"
 [[ $CALLER_UID =~ ^[0-9]+$ && $CALLER_GID =~ ^[0-9]+$ ]] || die 64 "invalid caller identity"
 
-usage() { die 64 "usage: ntfsdriver-helper <mount|unmount|verify> <diskNsM> | version"; }
+usage() { die 64 "usage: ntfsdriver-helper <mount|unmount|verify|reset-journal> <diskNsM> | version"; }
 
 # A file we execute as root must be owned by root and not writable by anyone
 # else — otherwise any process running as the user could replace it.
@@ -444,6 +449,29 @@ cmd_verify() {
   exit "$rc"
 }
 
+# Closes a journal left open by a Windows machine that is gone. The app only
+# offers this after ntfs-3g refused to write (exit 14/15) and the user
+# confirmed. reset-journal.sh saves an exact undo snapshot before ntfsfix
+# runs and prints where it is.
+cmd_reset_journal() {
+  check_engine
+  assert_root_owned "$NTFSFIX"
+  assert_root_owned "$PREFIX/libexec"
+  assert_root_owned "$RESET_JOURNAL"
+  acquire_lock
+  ntfs3g_running && die 67 "eject the read-write volume first"
+
+  log "resetting journal of $DEV (confirmed by the user)"
+  local rc=0
+  /bin/bash "$RESET_JOURNAL" --yes "$DEV" 2>&1 || rc=$?
+  log "reset-journal of $DEV finished with code $rc"
+  # Leave the volume mounted read-only, as the user had it.
+  if ! current_mount >/dev/null; then
+    diskutil mount readOnly "/dev/$DEV" >/dev/null 2>&1 || true
+  fi
+  exit "$rc"
+}
+
 # ---------------------------------------------------------------------------
 
 [[ $# -ge 1 ]] || usage
@@ -456,6 +484,11 @@ case $1 in
     [[ $# -eq 2 ]] || usage
     validate_device "$2"
     "cmd_$1"
+    ;;
+  reset-journal)
+    [[ $# -eq 2 ]] || usage
+    validate_device "$2"
+    cmd_reset_journal
     ;;
   *)
     usage

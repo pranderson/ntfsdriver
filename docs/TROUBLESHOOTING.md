@@ -64,6 +64,28 @@ Fix (on the Windows PC):
 
 Then reconnect the disk.
 
+### The Windows PC is no longer available
+
+Typical with disks from a machine that lost power, was unplugged while in
+use, or used Fast Startup — ntfs-3g reports *"unclean file system"* /
+*"Metadata kept in Windows cache"*. Only Windows can finish the operations
+recorded in the journal; if that PC is gone, they can never be finished.
+
+Click **Repair…** in the error message (or run
+`sudo scripts/reset-journal.sh diskNsM`). After you confirm, NTFS Driver:
+
+1. saves an **exact, checksum-verified undo snapshot** of every area it may
+   change (boot sectors, first MFT records, `$MFTMirr`, `$LogFile`) in
+   `~/NTFSDriver-snapshots/`, with a `restore.sh`;
+2. closes the journal with `ntfsfix` and flags the volume for a check the next
+   time it is connected to Windows;
+3. verifies the volume and enables writing.
+
+What is discarded: the metadata operations Windows had in flight when it
+stopped — usually whatever was being saved at that moment. File contents are
+not modified. To undo: `sudo ~/NTFSDriver-snapshots/<volume-date>/restore.sh diskNsM`
+(it refuses to write to a different volume).
+
 ## "The volume needs repair"
 
 Connect the disk to Windows and run, in an administrator Command Prompt:

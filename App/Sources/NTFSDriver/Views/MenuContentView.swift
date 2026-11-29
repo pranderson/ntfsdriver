@@ -172,10 +172,17 @@ struct NoticeBanner: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let action = notice.action {
-                    Button(action == .openExtensionSettings ? "Open System Settings" : "Run Installer") {
+                    Button {
                         switch action {
                         case .openExtensionSettings: SetupChecker.openExtensionSettings()
                         case .runInstaller: SetupChecker.runInstallerInTerminal()
+                        case .repairJournal(let bsdName): Task { await store.repairJournal(bsdName) }
+                        }
+                    } label: {
+                        switch action {
+                        case .openExtensionSettings: Text("Open System Settings")
+                        case .runInstaller: Text("Run Installer")
+                        case .repairJournal: Label("Repair…", systemImage: "wrench.and.screwdriver")
                         }
                     }
                     .buttonStyle(PillButtonStyle())
