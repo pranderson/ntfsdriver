@@ -426,8 +426,17 @@ cmd_verify() {
   fi
 
   log "verifying $DEV (read-only)"
+  # Enforce read-only at the kernel level: ntfsfix runs as the calling user
+  # with READ-ONLY access to the device node, so it cannot write even if it
+  # tried (upstream ntfsfix -n can fall through to a read-write mount after
+  # some errors; patches/0002 fixes that too — this is defense in depth).
+  chown "$CALLER_UID" "/dev/$DEV"
+  chmod 0440 "/dev/$DEV"
   local rc=0
-  "$NTFSFIX" --no-action "/dev/$DEV" 2>&1 || rc=$?
+  launchctl asuser "$CALLER_UID" sudo -u "#$CALLER_UID" -g "#$CALLER_GID" -- \
+    "$NTFSFIX" --no-action "/dev/$DEV" 2>&1 || rc=$?
+  chmod 0640 "/dev/$DEV" 2>/dev/null || true
+  restore_device_owner
   log "verify of $DEV finished with code $rc"
   if [[ $remount == true ]]; then
     diskutil mount readOnly "/dev/$DEV" >/dev/null 2>&1 || true

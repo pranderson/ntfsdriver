@@ -165,15 +165,23 @@ fi
 
 # ---------------------------------------------------------------------------
 step "Done"
+FSKIT_ENABLED="$HOME/Library/Group Containers/group.com.apple.fskit.settings/enabledModules.plist"
 if (( MACOS_MAJOR >= 26 )); then
-  cat <<EOF
+  if plutil -p "$FSKIT_ENABLED" 2>/dev/null | grep -q '"io.macfuse.app.fsmodule.macfuse-local"'; then
+    ok "macFUSE file system extension is enabled"
+  else
+    cat <<EOF
 
   ${yellow}One last step:${reset} allow macFUSE to run as a file system extension.
   System Settings › General › Login Items & Extensions › Extensions
-  › File System Extensions › turn on ${bold}macFUSE${reset}.
+  › File System Extensions › turn on ${bold}macFUSE${reset} and ${bold}macFUSE (local)${reset}.
+
+  ${dim}If the switches turn themselves off again, see "macFUSE switches do not
+  stay on" in docs/TROUBLESHOOTING.md.${reset}
 
 EOF
-  open "x-apple.systempreferences:com.apple.LoginItems-Settings.extension" 2>/dev/null || true
+    open "x-apple.systempreferences:com.apple.LoginItems-Settings.extension" 2>/dev/null || true
+  fi
 fi
 cat <<EOF
   Click the drive icon in the menu bar to manage your NTFS disks.

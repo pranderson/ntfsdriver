@@ -1,0 +1,27 @@
+ntfsfix: never mount read-write when --no-action is given
+
+When the initial read-only mount fails but fix_mount() succeeds, ntfsfix
+falls through to ntfs_mount(volume, 0) — a read-write mount — even with
+--no-action, and a read-write mount can update on-disk metadata. With
+--no-action, report the errors and exit instead.
+
+(The helper additionally runs the check as the user with read-only access
+to the device node, so the kernel refuses writes regardless.)
+
+--- a/ntfsprogs/ntfsfix.c
++++ b/ntfsprogs/ntfsfix.c
+@@ -1644,6 +1644,14 @@
+ 		if (fix_mount() < 0) {
+ 			if (opt.no_action)
+ 				ntfs_log_info("No change made\n");
++			exit(1);
++		}
++		/*
++		 * With --no-action never fall through to the read-write
++		 * mount below: report the errors and stop.
++		 */
++		if (opt.no_action) {
++			ntfs_log_info("Errors found. No change made\n");
+ 			exit(1);
+ 		}
+ 		vol = ntfs_mount(opt.volume, 0);

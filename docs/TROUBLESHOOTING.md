@@ -32,6 +32,24 @@ pluginkit -mAv -p com.apple.fskit.fsmodule | grep -i fuse   # should list two en
 
 (`install.sh` already does this for you.)
 
+### macFUSE switches do not stay on
+
+On some systems (seen on macOS 27) the switches under *File System
+Extensions* flip back off when clicked. macOS keeps the list of enabled FSKit
+modules in a per-user file; you can add macFUSE to it yourself. This is the
+same change the switch is supposed to make, and it is reversible:
+
+```bash
+F="$HOME/Library/Group Containers/group.com.apple.fskit.settings/enabledModules.plist"
+cp -p "$F" "$F.backup"                                    # keep a backup
+N=$(plutil -p "$F" | grep -c '=>')
+plutil -insert $N       -string io.macfuse.app.fsmodule.macfuse-local "$F"
+plutil -insert $((N+1)) -string io.macfuse.app.fsmodule.macfuse       "$F"
+```
+
+Then **log out and back in** (or restart) so macOS reloads the list. To undo,
+restore the backup (`mv "$F.backup" "$F"`) and log out again.
+
 ## "Windows did not shut down completely"
 
 Windows *Fast Startup* and hibernation leave NTFS in a state where writing from
