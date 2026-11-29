@@ -25,7 +25,13 @@ enum Shell {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: executable)
                 process.arguments = arguments
-                process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"]
+                // UTF-8 so messages containing non-ASCII characters (curly
+                // quotes, localized text) are decoded correctly.
+                process.environment = [
+                    "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+                    "LANG": "en_US.UTF-8",
+                    "LC_ALL": "en_US.UTF-8",
+                ]
                 process.standardInput = FileHandle.nullDevice
 
                 let out = Pipe()
@@ -54,11 +60,16 @@ enum Shell {
                 group.wait()
                 process.waitUntilExit()
 
-                continuation.resume(returning: ShellResult(
+                let result = ShellResult(
                     status: process.terminationStatus,
                     stdout: String(decoding: outData, as: UTF8.self),
                     stderr: String(decoding: errData, as: UTF8.self)
-                ))
+                )
+                let output = (result.stdout + result.stderr)
+                    .replacingOccurrences(of: "\n", with: " ⏎ ")
+                    .prefix(400)
+                AppLog.write("run \(([executable] + arguments).joined(separator: " ")) → \(result.status) \(output)")
+                continuation.resume(returning: result)
             }
         }
     }

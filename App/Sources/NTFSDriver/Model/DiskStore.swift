@@ -98,6 +98,7 @@ final class DiskStore: ObservableObject {
         switch event {
         case .appeared(let disk):
             guard disk.isExternalNTFS else { return }
+            AppLog.write("disk appeared \(disk.bsdName) (whole \(disk.wholeDisk ?? "-")) \(disk.busProtocol ?? "-") name=\(disk.volumeName ?? "-")")
             disks[disk.bsdName] = disk
             refreshMounts()
             scheduleAutoEnable(disk.bsdName)
@@ -107,6 +108,8 @@ final class DiskStore: ObservableObject {
             }
             refreshMounts()
         case .disappeared(let bsdName):
+            guard disks[bsdName] != nil else { return }
+            AppLog.write("disk disappeared \(bsdName)")
             disks.removeValue(forKey: bsdName)
             knownMountPoints.removeValue(forKey: bsdName)
             autoHandled.remove(bsdName)
@@ -164,7 +167,10 @@ final class DiskStore: ObservableObject {
 
     func unmount(_ volume: NTFSVolume) async {
         await perform(volume, .unmounting) {
-            if case .failure(let error) = await Helper.unmount(volume.bsdName) {
+            let result: Result<Void, DriverError> = self.setup.helper
+                ? await Helper.unmount(volume.bsdName)
+                : await DiskUtil.unmount(volume.bsdName)
+            if case .failure(let error) = result {
                 self.show(error)
             }
         }
@@ -220,24 +226,41 @@ final class DiskStore: ObservableObject {
     // MARK: - Helpers
 
     private func ejectDisk(_ wholeDisk: String, name: String) async {
-        // Unmount every ntfs-3g volume on this disk first, so that all pending
-        // writes are flushed before the disk goes away.
-        for member in volumes where member.wholeDisk == wholeDisk && member.mode == .readWrite {
-            if case .failure(let error) = await Helper.unmount(member.bsdName) {
+        // Safely unmount EVERY NTFS partition on this disk through the helper
+        // first — regardless of the state the app believes it is in — so that
+        // all pending writes are flushed before the disk goes away. The helper
+        // returns immediately for partitions that are not mounted.
+        let members = disks.values.filter { ($0.wholeDisk ?? $0.bsdName) == wholeDisk }.map(\.bsdName).sorted()
+        AppLog.write("eject \(wholeDisk): partitions \(members)")
+        for bsdName in members {
+            let result: Result<Void, DriverError> = setup.helper
+                ? await Helper.unmount(bsdName)
+                : await DiskUtil.unmount(bsdName)
+            if case .failure(let error) = result {
                 show(error)
                 return
             }
         }
-        switch await DiskUtil.eject(wholeDisk) {
-        case .success:
-            show(Notice(kind: .success, title: String(localized: "It is now safe to unplug “\(name)”")))
-        case .failure(let error):
-            show(error)
+
+        // Right after an unmount macOS may still be releasing the device.
+        var lastError: DriverError?
+        for attempt in 1...3 {
+            switch await DiskUtil.eject(wholeDisk) {
+            case .success:
+                show(Notice(kind: .success, title: String(localized: "It is now safe to unplug “\(name)”")))
+                return
+            case .failure(let error):
+                lastError = error
+                AppLog.write("eject \(wholeDisk) attempt \(attempt) failed: \(error.detail)")
+                if attempt < 3 { try? await Task.sleep(for: .seconds(1)) }
+            }
         }
+        if let lastError { show(lastError) }
     }
 
     private func perform(_ volume: NTFSVolume, _ reason: BusyReason, _ body: () async -> Void) async {
         guard busy[volume.id] == nil else { return }
+        AppLog.write("action \(reason) on \(volume.bsdName) (whole \(volume.wholeDisk)) mode=\(volume.mode) mount=\(volume.mount?.path ?? "-") type=\(volume.mount?.type ?? "-")")
         busy[volume.id] = reason
         await body()
         busy[volume.id] = nil

@@ -104,6 +104,16 @@ enum DiskUtil {
         return result.ok ? .success(()) : .failure(DriverError(title: String(localized: "Could not mount"), detail: result.message))
     }
 
+    /// Used only when the helper is not installed (built-in read-only mounts).
+    static func unmount(_ bsdName: String) async -> Result<Void, DriverError> {
+        let result = await Shell.run(Paths.diskutil, ["unmount", "/dev/\(bsdName)"])
+        if result.ok || result.message.contains("not mounted") { return .success(()) }
+        return .failure(DriverError(
+            title: String(localized: "The disk is in use"),
+            detail: String(localized: "Close any files or apps using this disk and try again.")
+        ))
+    }
+
     static func eject(_ wholeDisk: String) async -> Result<Void, DriverError> {
         let result = await Shell.run(Paths.diskutil, ["eject", "/dev/\(wholeDisk)"])
         return result.ok ? .success(()) : .failure(DriverError(

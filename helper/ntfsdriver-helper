@@ -370,6 +370,16 @@ cmd_unmount() {
 
   local state fstype mp
   if ! state=$(current_mount); then
+    # Possibly unmounted from elsewhere (e.g. Finder) while ntfs-3g is still
+    # flushing: wait for it, then clean up what our mount had set up.
+    if ntfs3g_running; then
+      log "$DEV already unmounted; waiting for ntfs-3g to finish writing"
+      wait_for_ntfs3g_exit || die 68 "ntfs-3g is still flushing data to $DEV; do not unplug the disk yet"
+    fi
+    if [[ -f $(state_file) ]]; then
+      rm -f "$(state_file)"
+      restore_device_owner
+    fi
     log "$DEV was not mounted"
     return 0
   fi
