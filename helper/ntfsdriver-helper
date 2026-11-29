@@ -267,7 +267,7 @@ cmd_mount() {
   local backend opts
   backend=$(fuse_backend)
   opts="volname=$(sanitize_name "${volname:-NTFS}" | tr ',' ' ')"
-  opts+=",local,noatime,windows_names"
+  opts+=",local,noatime,windows_names,user_xattr"
   opts+=",uid=$CALLER_UID,gid=$CALLER_GID,dmask=022,fmask=133"
   opts+=",allow_other,nodev,nosuid,big_writes,auto_cache,negative_vncache"
   if [[ $backend == fskit ]]; then
