@@ -158,6 +158,29 @@ ntfs3g_running() {
   pgrep -f "^${NTFS3G} /dev/${DEV}( |$)" >/dev/null 2>&1
 }
 
+# ntfs-3g keeps running after umount until every pending write has reached
+# the disk. Never kill it after a successful mount: wait (up to 60 s).
+wait_for_ntfs3g_exit() {
+  local i
+  for ((i = 0; i < 120; i++)); do
+    ntfs3g_running || return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+# True if the volume mounted at $1 is read-only.
+mount_is_readonly() {
+  local line
+  while IFS= read -r line; do
+    if [[ $line == *" on $1 ("* ]]; then
+      [[ $line == *read-only* ]]
+      return
+    fi
+  done < <(mount)
+  return 1
+}
+
 # ---------------------------------------------------------------------------
 # Locking (one operation per device at a time)
 # ---------------------------------------------------------------------------
@@ -308,6 +331,21 @@ cmd_mount() {
       output="macFUSE did not complete the mount. If you are on macOS 26 or later, enable macFUSE in System Settings > General > Login Items & Extensions > File System Extensions."
       log "mount of $DEV timed out: $output"
       rc=21
+    elif mount_is_readonly "$mp"; then
+      # ntfs-3g refuses to write to a volume Windows left hibernated or in
+      # Fast Startup state, and silently falls back to read-only. Report it
+      # so the app can explain how to fix it, and hand the volume back to
+      # the built-in read-only driver. Nothing was written.
+      log "ntfs-3g fell back to read-only for $DEV"
+      umount "$mp" 2>/dev/null || diskutil unmount force "$mp" >/dev/null 2>&1 || true
+      wait_for_ntfs3g_exit || true
+      if [[ $output == *[Hh]ibernat* || $output == *"fast restart"* || $output == *"unsafe state"* ]]; then
+        rc=14
+        output="Windows left this volume hibernated (Fast Startup). Writing was refused to protect your data."
+      else
+        rc=15
+        output="This volume was not cleanly unmounted by Windows. Writing was refused to protect your data."
+      fi
     fi
   fi
 
@@ -345,14 +383,7 @@ cmd_unmount() {
     if ! umount "$mp" 2>/dev/null; then
       diskutil unmount "$mp" >/dev/null 2>&1 || die 67 "the disk is in use; close any open files and try again"
     fi
-    # ntfs-3g keeps running until every pending write has reached the disk.
-    # Never kill it: wait for it to exit on its own.
-    local i
-    for ((i = 0; i < 120; i++)); do
-      ntfs3g_running || break
-      sleep 0.5
-    done
-    ntfs3g_running && die 68 "ntfs-3g is still flushing data to $DEV; do not unplug the disk yet"
+    wait_for_ntfs3g_exit || die 68 "ntfs-3g is still flushing data to $DEV; do not unplug the disk yet"
   fi
 
   rm -f "$(state_file)"
@@ -373,16 +404,24 @@ cmd_verify() {
   assert_root_owned "$NTFSFIX"
   acquire_lock
 
-  local state fstype
+  local state fstype remount=false
   if state=$(current_mount); then
     fstype=${state%%|*}
     [[ $fstype == ntfs ]] || die 67 "unmount the read-write volume before verifying"
+    # The built-in driver holds the device open, which makes ntfsfix fail
+    # with "Resource busy" and wrongly report corruption. Release it for the
+    # duration of the (read-only) check and restore it afterwards.
+    diskutil unmount "/dev/$DEV" >/dev/null 2>&1 || die 67 "the disk is in use; close any open files and try again"
+    remount=true
   fi
 
   log "verifying $DEV (read-only)"
   local rc=0
   "$NTFSFIX" --no-action "/dev/$DEV" 2>&1 || rc=$?
   log "verify of $DEV finished with code $rc"
+  if [[ $remount == true ]]; then
+    diskutil mount readOnly "/dev/$DEV" >/dev/null 2>&1 || true
+  fi
   exit "$rc"
 }
 
